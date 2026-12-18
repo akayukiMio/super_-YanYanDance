@@ -44,6 +44,9 @@ git --version ; ffmpeg -version ; node --version
 
 **浏览器控制台额外提供**：指标胶囊条与覆盖率环、按月份快捷入口、SSE 实时日志（按语义着色 + 进度条解析 + 可下载）、任务历史回看、深色/浅色主题。
 
+**视频压缩联动（可选）**：`run_all.ps1` 在视频**完整下载完成**后（先下完整原片，再处理），自动把 mp4 交给本机 `video_compressor` 服务就地压缩 —
+临时文件编码，校验通过且压小才替换原文件，**位置和文件名保持不变**；压不小/失败保留原文件。压缩器未运行时会尝试自动拉起（`run_web.py --no-browser`）；由 `config.ps1` 的 `AutoCompress` / `AutoStartCompressor` / `CompressorUrl` / `CompressorDir` / `CompressorWaitSec` 控制（本机 `CompressorDir` 写在 `config.local.ps1`）。
+
 ## 它是怎么判断「新增」的
 
 两级比对，缺一不可：

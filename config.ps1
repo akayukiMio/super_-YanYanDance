@@ -40,6 +40,13 @@ $Cfg = [ordered]@{
     # ---- 下载并发参数（实测结论，勿盲目调高）----
     Degree      = 48    # 图片全局并发；48 已能吃满图床（约 3 MB/s），再加无收益
     SegDegree   = 2     # 视频并行进程数；源站每主机仅容忍约 1 条流，2 为实测可靠上限
+
+    # ---- 视频压缩联动（video_compressor）：下载完成即提交压缩（就地替换，位置/文件名不变）----
+    AutoCompress        = $true    # 关掉则完全不联动压缩
+    AutoStartCompressor = $true    # 压缩器没在跑就自动拉起（需 config.local.ps1 填 CompressorDir）
+    CompressorUrl       = 'http://127.0.0.1:8765'
+    CompressorDir       = ''       # 压缩器项目根；本机路径在 config.local.ps1
+    CompressorWaitSec   = 1800     # run_all 收尾时最多等压缩队列多少秒
 }
 
 # ---- 本机/来源专属参数（不存在则用上面的中性默认值；模板见 config.local.example.ps1）----

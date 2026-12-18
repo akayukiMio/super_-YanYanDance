@@ -42,6 +42,7 @@ param(
 
 # 路径/黑名单/默认并发全部来自 config.ps1（唯一真值源，项目可整体搬迁）
 . (Join-Path $PSScriptRoot 'config.ps1')
+. (Join-Path $PSScriptRoot 'tools\compress.ps1')
 Set-NetBaseline
 if ($Degree -le 0) { $Degree = $Cfg.Degree }
 if ($SegDegree -le 0) { $SegDegree = $Cfg.SegDegree }
@@ -136,6 +137,7 @@ function Convert-Videos {
                 $n++
                 Remove-Item -LiteralPath $ts.FullName -Force
                 Write-Host "        ok (ts 已删除)" -ForegroundColor Green
+                Submit-CompressHandoff $mp4
             } else {
                 Write-Host "        ffmpeg 转换失败" -ForegroundColor Red
             }
@@ -336,6 +338,7 @@ if (-not [System.IO.Directory]::Exists($Root)) { [System.IO.Directory]::CreateDi
 # 仅转换模式：不下载，直接把已有 .ts 转 mp4
 if ($ConvertOnly) {
     Convert-Videos
+    Wait-CompressJobs
     Close-Log
     exit
 }
@@ -480,6 +483,7 @@ if ($script:VideoMetas.Count -gt 0) {
                     $gVidOK++
                     $mb = 0; if ([System.IO.File]::Exists($pr.Vm.Mp4)) { $mb = [math]::Round((Get-Item -LiteralPath $pr.Vm.Mp4).Length/1MB,1) }
                     Write-Host ("   [vid {0,2}/{1}] 完成: [{2}] {3}  ({4} MB)" -f $vDone, $script:VideoMetas.Count, $pr.Vm.Folder, $pr.Vm.Mp4Name, $mb) -ForegroundColor Green
+                    if ($mp4Ok) { Submit-CompressHandoff $pr.Vm.Mp4 }   # 边下边压缩：完成即交给压缩器（就地替换）
                 } else {
                     $gVidFail++
                     $stat[$pr.Vm.Folder].fails += $pr.Vm.Url
@@ -506,6 +510,9 @@ if ($script:VideoMetas.Count -gt 0) {
         }
     }
 }
+
+# 等联动压缩队列收尾（下载期间已陆续提交；这里只等剩余任务，汇总里的 MB 即压缩后大小）
+Wait-CompressJobs
 
 # ---------- 汇总 ----------
 if ($ListOnly) {
@@ -588,4 +595,5 @@ if (-not $NoProgress) {
 }
 
 if ($ToMp4) { Convert-Videos }
+Wait-CompressJobs
 Close-Log

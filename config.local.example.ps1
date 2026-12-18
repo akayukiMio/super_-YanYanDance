@@ -16,6 +16,10 @@ $Cfg['OutDir'] = 'D:\gallery-out'
 # ---- 永不下载的资源（宣传视频等，URL 子串匹配）----
 $Cfg['BlockM3u8'] = @()
 
+# ---- 视频压缩联动（可选）：video_compressor 项目根目录 ----
+# 填了才会在压缩器未运行时自动拉起；不填则只投递给已运行的压缩器（默认 http://127.0.0.1:8765）
+# $Cfg['CompressorDir'] = 'E:\path\to\video_compressor'
+
 # ---- 网络自检目标：K 是稳定键名（maint.ps1 按它判定，不要改成按主机名匹配）----
 #   repo=仓库  img=图床  list=视频列表  seg=视频分片
 $Cfg['NetTargets'] = @(
