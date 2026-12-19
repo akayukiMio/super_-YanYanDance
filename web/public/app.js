@@ -49,6 +49,85 @@ function ago(ts) {
   return `${Math.floor(s / 86400)}天前`;
 }
 
+// ------------------------------------------------------------------ 压缩队列（只读展示）
+// 压缩由 video_compressor（8765）执行；服务端 /api/compress 只读它的交接队列并过滤 bdw- 任务
+const COMP_STATE = { queued: '排队', running: '压缩中', done: '已完成', failed: '失败', canceled: '已取消' };
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+  return n + ' B';
+}
+function compRow(j) {
+  let stText = COMP_STATE[j.state] || j.state || '未知';
+  if (j.state === 'queued' && j.position) stText = `排队 #${j.position}`;
+  if (j.state === 'done' && j.resultStatus !== 'done') stText = '未压小';
+  const stCls = j.state === 'done'
+    ? (j.resultStatus === 'done' ? 'write' : 'read')
+    : (j.state === 'failed' ? 'danger' : (j.state === 'running' || j.state === 'queued' ? 'write' : 'read'));
+  const parts = [];
+  if (j.size) parts.push(fmtBytes(j.size));
+  if (j.state === 'done' && j.resultStatus === 'done') {
+    parts.push('→ ' + fmtBytes(j.outputSize));
+    if (j.saved) parts.push('省 ' + fmtBytes(j.saved));
+  }
+  if (j.error) parts.push('原因：' + j.error);
+  const meta = [];
+  if (j.finishedAt) meta.push(ago(j.finishedAt) + '结束');
+  else if (j.startedAt) meta.push('开始于 ' + ago(j.startedAt));
+  else if (j.enqueuedAt) meta.push('提交于 ' + ago(j.enqueuedAt));
+  return `<div class="compress-item${j.state === 'running' ? ' running' : ''}" title="${esc(j.path)}">
+    <span class="badge ${stCls}">${esc(stText)}</span>
+    <div class="compress-main">
+      <div class="compress-name">${esc(j.name)}</div>
+      <div class="compress-meta">${esc(parts.join(' · '))}${meta.length ? (parts.length ? ' · ' : '') + esc(meta.join(' · ')) : ''}</div>
+    </div>
+    <span class="compress-id" title="job_id">${esc(j.jobId)}</span>
+  </div>`;
+}
+function renderCompress(c) {
+  state.compress = c;
+  const stEl = $('#compressState');
+  const sumEl = $('#compressSummary');
+  const listEl = $('#compressList');
+  if (!stEl || !sumEl || !listEl) return;
+  const openBtn = $('#compressOpen');
+  if (openBtn && c.url) openBtn.href = c.url;
+  if (!c.enabled) {
+    stEl.className = 'badge danger'; stEl.textContent = '自动压缩已关闭';
+    sumEl.innerHTML = '<span class="hint">config.ps1 里 AutoCompress=false：下载的视频不会自动提交压缩。</span>';
+    listEl.innerHTML = '';
+    return;
+  }
+  if (!c.online) {
+    stEl.className = 'badge danger'; stEl.textContent = '压缩器离线';
+    sumEl.innerHTML = `<span class="hint">${esc(c.reason || '压缩器未运行')}：${esc(c.url || '')}${c.autoStart ? ' —— 下载完成时 run_all 会自动尝试拉起' : ''}</span>`;
+    listEl.innerHTML = '';
+    return;
+  }
+  stEl.className = 'badge ' + (c.isProcessing || c.counts.queued ? 'write' : 'read');
+  stEl.textContent = c.isProcessing ? '压缩中…' : (c.counts.queued ? `排队 ${c.counts.queued}` : '空闲');
+  sumEl.innerHTML = [
+    `<span class="chip">排队 <b>${c.counts.queued}</b></span>`,
+    `<span class="chip">压缩中 <b>${c.counts.running}</b></span>`,
+    `<span class="chip">已完成 <b>${c.counts.done}</b></span>`,
+    `<span class="chip${c.counts.failed ? ' alert' : ''}">失败 <b>${c.counts.failed}</b></span>`,
+    `<span class="chip">已节省 <b>${fmtBytes(c.counts.savedBytes)}</b></span>`,
+  ].join('') + `<span class="hint">共 ${c.total} 条 bdw 压缩记录（压缩器保留最近 200 条）· ${new Date(c.updatedAt).toLocaleTimeString()}</span>`;
+  listEl.innerHTML = c.jobs.length
+    ? c.jobs.map(compRow).join('')
+    : '<span class="hint">还没有 bdw- 压缩任务：下载完成一个视频后会出现在这里（就地压缩：压小了才替换原文件）。</span>';
+}
+let compressBusy = false;
+async function refreshCompress() {
+  if (compressBusy) return;
+  compressBusy = true;
+  try { renderCompress(await api('/api/compress')); }
+  catch { /* 服务端不可达时保留上一次展示 */ }
+  finally { compressBusy = false; }
+}
+
 // ------------------------------------------------------------------ 渲染：外壳
 function renderNav() {
   const nav = $('#nav');
@@ -258,6 +337,7 @@ function attach(id, summary) {
     if (state.es === es) state.es = null;
     setStatus(statusText(m.status));
     refreshStatus(true);
+    refreshCompress();
     if (m.status === 'done') toast(`${m.title}：完成`, 'ok');
     else if (m.status === 'killed') toast(`${m.title}：已停止`, 'warn');
     else toast(`${m.title}：异常结束（退出码 ${m.exitCode}）`, 'err');
@@ -419,7 +499,10 @@ async function refreshJobs() {
 
 // ------------------------------------------------------------------------ 启动
 $('#refreshBtn').addEventListener('click', async () => {
-  await refreshStatus(true); await refreshJobs(); toast('状态已刷新', 'ok');
+  await refreshStatus(true); await refreshJobs(); await refreshCompress(); toast('状态已刷新', 'ok');
+});
+$('#compressRefresh').addEventListener('click', () => {
+  refreshCompress().then(() => toast('压缩队列已刷新', 'ok'));
 });
 $('#shutdownBtn').addEventListener('click', async () => {
   if (!confirm('确定停止后台 Web 服务？停止后需重新双击快捷方式启动。')) return;
@@ -483,7 +566,9 @@ async function boot() {
 
   await refreshStatus(true);
   await refreshJobs();
+  await refreshCompress();
   setInterval(() => { refreshStatus(); refreshJobs(); }, 6000);
+  setInterval(refreshCompress, 3000);
   setInterval(renderHistoryFromCache, 30000);
 }
 function renderHistoryFromCache() {

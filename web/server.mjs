@@ -501,6 +501,72 @@ function serveStatic(res, urlPath) {
   send(res, 200, buf, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
 }
 
+// ---------------------------------------------------------------- 压缩队列（只读展示）
+// 压缩由独立项目 video_compressor（8765）执行；这里只做「展示」：轮询它的交接队列，
+// 过滤出本工具提交的任务（job_id 前缀 bdw-），把进度/结果画到控制台（单一真值源 = 压缩器队列）。
+function emptyCompressCounts() {
+  return { queued: 0, running: 0, done: 0, failed: 0, canceled: 0, savedBytes: 0 };
+}
+function normCompressJob(j) {
+  const p = Array.isArray(j.paths) && j.paths.length ? String(j.paths[0]) : '';
+  const segs = p.split(/[\\/]/).filter(Boolean);
+  const name = segs.slice(-2).join('/') || '(未知文件)';
+  const res = Array.isArray(j.result) && j.result.length ? j.result[0] : null;
+  const size = Number((res && res.size) || j.size || 0);
+  const outSize = res ? Number(res.output_size || 0) : 0;
+  const okDone = j.state === 'done' && res && res.status === 'done';
+  return {
+    jobId: String(j.job_id || ''),
+    state: String(j.state || ''),
+    position: Number(j.position || 0),
+    name, path: p,
+    size, outputSize: outSize,
+    saved: okDone ? Math.max(0, size - outSize) : 0,
+    resultStatus: res ? String(res.status || '') : '',
+    sourceAction: res ? String(res.source_action || '') : '',
+    error: String(j.error || (res && res.error_msg) || ''),
+    encodeSec: res && res.encode_seconds ? Number(res.encode_seconds) : 0,
+    enqueuedAt: Math.round(Number(j.enqueued_at || 0) * 1000),
+    startedAt: Math.round(Number(j.started_at || 0) * 1000),
+    finishedAt: Math.round(Number(j.finished_at || 0) * 1000),
+  };
+}
+async function getCompressStatus() {
+  const url = String(CFG.compressorUrl || '').replace(/\/+$/, '');
+  const enabled = !!CFG.autoCompress;
+  const base = { ok: true, enabled, url, autoStart: !!CFG.autoStartCompressor, updatedAt: Date.now() };
+  if (!enabled || !url) {
+    return {
+      ...base, online: false,
+      reason: !enabled ? '自动压缩已关闭（config.ps1 AutoCompress）' : '未配置 CompressorUrl',
+      counts: emptyCompressCounts(), jobs: [], total: 0,
+    };
+  }
+  const r = await httpJson(url + '/api/handoff', 3000);
+  if (!r || !r.ok) {
+    return { ...base, online: false, reason: '压缩器未运行或 8765 无响应', counts: emptyCompressCounts(), jobs: [], total: 0 };
+  }
+  const outPrefix = (String(CFG.outDir || '') + path.sep).toLowerCase();
+  const all = Array.isArray(r.jobs) ? r.jobs.filter((j) => {
+    if (!String(j.job_id || '').startsWith('bdw-')) return false;
+    const p = Array.isArray(j.paths) && j.paths.length ? String(j.paths[0]) : '';
+    return outPrefix.length > 1 && p.toLowerCase().startsWith(outPrefix);   // 只认本工具产物目录里的任务（过滤测试残留）
+  }) : [];
+  const normalized = all.map(normCompressJob).sort((a, b) => b.enqueuedAt - a.enqueuedAt);
+  const counts = emptyCompressCounts();
+  for (const j of normalized) {
+    if (j.state === 'queued') counts.queued++;
+    else if (j.state === 'running') counts.running++;
+    else if (j.state === 'done') { counts.done++; counts.savedBytes += j.saved; }
+    else if (j.state === 'failed') counts.failed++;
+    else if (j.state === 'canceled') counts.canceled++;
+  }
+  return {
+    ...base, online: true, isProcessing: !!r.is_processing,
+    counts, total: normalized.length, jobs: normalized.slice(0, 50),
+  };
+}
+
 // --------------------------------------------------------------------- 路由
 const server = http.createServer(async (req, res) => {
   const host = String(req.headers.host || '');
@@ -519,6 +585,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { app: APP_ID, pid: process.pid, port: LISTEN_PORT, startedAt: BOOT_AT, ps: CFG.psVersion });
       }
       if (req.method === 'GET' && p === '/api/status') return sendJson(res, 200, getStatus());
+      if (req.method === 'GET' && p === '/api/compress') return sendJson(res, 200, await getCompressStatus());
       if (req.method === 'GET' && p === '/api/config') {
         return sendJson(res, 200, { ...CFG, jobs: jobCatalog() });
       }

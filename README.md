@@ -47,6 +47,11 @@ git --version ; ffmpeg -version ; node --version
 **视频压缩联动（可选）**：`run_all.ps1` 在视频**完整下载完成**后（先下完整原片，再处理），自动把 mp4 交给本机 `video_compressor` 服务就地压缩 —
 临时文件编码，校验通过且压小才替换原文件，**位置和文件名保持不变**；压不小/失败保留原文件。压缩器未运行时会尝试自动拉起（`run_web.py --no-browser`）；由 `config.ps1` 的 `AutoCompress` / `AutoStartCompressor` / `CompressorUrl` / `CompressorDir` / `CompressorWaitSec` 控制（本机 `CompressorDir` 写在 `config.local.ps1`）。
 
+**压缩面板（Web 控制台）**：控制台顶部新增「视频压缩」面板，实时展示本工具提交给 `video_compressor`（8765）的就地压缩任务 —
+排队 / 压缩中 / 已完成 / 失败数量、已节省合计，以及最近任务列表（`画廊/video_NN.mp4`、压缩前后大小、节省、步骤时间、失败原因）。
+数据源直接轮询压缩器的交接队列 `GET /api/handoff`（控制台 `GET /api/compress` 只读代理，只取 `job_id` 以 `bdw-` 开头且位于产物目录下的任务）；
+压缩器离线或 `AutoCompress=false` 时会明确提示，面板上的「打开压缩器」可直接跳到 8765 页面。压缩器队列保留最近 200 条记录。
+
 ## 它是怎么判断「新增」的
 
 两级比对，缺一不可：

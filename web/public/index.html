@@ -90,6 +90,20 @@
       </div>
     </section>
 
+    <!-- ───────────────────────── 视频压缩（本工具提交的原地压缩任务） ───────────────────────── -->
+    <section class="panel compress-panel" id="compressPanel">
+      <div class="compress-head">
+        <h3 class="panel-title">视频压缩 <small>下载完成的视频 → video_compressor 就地压缩（原路径 / 原文件名不变）</small></h3>
+        <div class="compress-tools">
+          <span class="badge" id="compressState">连接中…</span>
+          <a class="btn" id="compressOpen" href="http://127.0.0.1:8765" target="_blank" rel="noopener"><svg class="ic"><use href="#i-link"/></svg><span>打开压缩器</span></a>
+          <button class="btn" id="compressRefresh"><svg class="ic"><use href="#i-refresh"/></svg><span>刷新</span></button>
+        </div>
+      </div>
+      <div class="compress-summary" id="compressSummary"><span class="hint">读取压缩队列中…</span></div>
+      <div class="compress-list" id="compressList"></div>
+    </section>
+
     <div id="groups"></div>
 
     <section class="panel local-panel" id="g-local">

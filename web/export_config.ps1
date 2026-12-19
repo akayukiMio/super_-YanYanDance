@@ -26,6 +26,11 @@ $out = [ordered]@{
     degree      = [int]$Cfg.Degree
     segDegree   = [int]$Cfg.SegDegree
     blockM3u8   = @($Cfg.BlockM3u8)
+    autoCompress        = [bool]$Cfg.AutoCompress
+    autoStartCompressor = [bool]$Cfg.AutoStartCompressor
+    compressorUrl       = [string]$Cfg.CompressorUrl
+    compressorDir       = [string]$Cfg.CompressorDir
+    compressorWaitSec   = [int]$Cfg.CompressorWaitSec
     psVersion   = $PSVersionTable.PSVersion.ToString()
 }
 
