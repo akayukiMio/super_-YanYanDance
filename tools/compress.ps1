@@ -124,7 +124,17 @@ function Wait-CompressJobs {
                 if ($j -and ($j.state -eq 'done' -or $j.state -eq 'failed' -or $j.state -eq 'canceled')) {
                     $final[$x.JobId] = $j
                 } else { $pending += $x }
-            } catch { $pending += $x }
+            } catch {
+                $code = 0
+                try { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } } catch { }
+                if ($code -eq 404) {
+                    # 压缩器队列里找不到这条 job（实测过：压缩器裁掉已完成记录会导致永久 404）。
+                    # 不能死等到超时：记作 lost，让本批继续收尾，日志留提示。
+                    $final[$x.JobId] = @{ state = 'lost'; error = '压缩器队列里找不到该任务（可能已完成但记录被裁掉）' }
+                } else {
+                    $pending += $x
+                }
+            }
         }
         if ($pending.Count -eq 0) { break }
         if ([DateTime]::Now -ge $deadline) { break }
@@ -140,6 +150,10 @@ function Wait-CompressJobs {
         $j = $final[$x.JobId]
         if (-not $j) {
             Write-Host ("   [压缩] 仍未完成: {0}（压缩器会继续处理）" -f $leaf) -ForegroundColor Yellow
+            continue
+        }
+        if ($j.state -eq 'lost') {
+            Write-Host ("   [压缩] 队列无记录（跳过等待）: {0}  {1}；文件可能已就地压完，可稍后在压缩器面板核对" -f $leaf, $j.error) -ForegroundColor Yellow
             continue
         }
         if ($j.state -ne 'done') {
